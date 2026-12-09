@@ -1,7 +1,37 @@
 #include "learning/WeightedTTT.h"
 
 #include <optional>
+#include <queue>
 #include <stdexcept>
+#include <utility>
+#include <vector>
+
+namespace {
+
+Weight followWord(
+    const WeightedAutomaton& automaton,
+    const WeightAlgebra& algebra,
+    StateId state,
+    const Word& word
+) {
+    Weight weight = algebra.identity();
+    for (Symbol symbol : word) {
+        weight = algebra.combine(
+            weight,
+            automaton.transitionWeight(state, symbol)
+        );
+        state = automaton.nextState(state, symbol);
+    }
+    return weight;
+}
+
+Word concatenate(const Word& prefix, const Word& suffix) {
+    Word result = prefix;
+    result.insert(result.end(), suffix.begin(), suffix.end());
+    return result;
+}
+
+}
 
 WeightedTTT::WeightedTTT(
     MembershipOracle& membershipOracle,
@@ -70,6 +100,79 @@ bool WeightedTTT::refine(const Word& counterexample) {
     return false;
 }
 
+std::optional<Word> WeightedTTT::checkAdvice(
+    const WeightedAutomaton& hypothesis
+) {
+    if (!advice_.has_value() || advice_->type != AdviceType::Eq) {
+        return std::nullopt;
+    }
+
+    ++adviceCheckCount_;
+
+    std::vector<std::optional<Word>> accessWords(
+        hypothesis.numberOfStates()
+    );
+    std::queue<StateId> pending;
+    const StateId initialState = hypothesis.initialState();
+    accessWords[initialState] = Word{};
+    pending.push(initialState);
+
+    while (!pending.empty()) {
+        const StateId state = pending.front();
+        pending.pop();
+        for (Symbol symbol : alphabet_) {
+            const StateId nextState = hypothesis.nextState(state, symbol);
+            if (accessWords[nextState].has_value()) {
+                continue;
+            }
+            Word accessWord = accessWords[state].value();
+            accessWord.push_back(symbol);
+            accessWords[nextState] = std::move(accessWord);
+            pending.push(nextState);
+        }
+    }
+
+    for (StateId state = 0; state < accessWords.size(); ++state) {
+        if (!accessWords[state].has_value()) {
+            continue;
+        }
+
+        const Weight afterU = followWord(
+            hypothesis,
+            algebra_,
+            state,
+            advice_->u
+        );
+        const Weight afterV = followWord(
+            hypothesis,
+            algebra_,
+            state,
+            advice_->v
+        );
+        if (algebra_.equal(afterU, afterV)) {
+            continue;
+        }
+
+        const Word wordU = concatenate(accessWords[state].value(), advice_->u);
+        const Word wordV = concatenate(accessWords[state].value(), advice_->v);
+        const Weight targetU = membershipOracle_.query(wordU);
+        const Weight targetV = membershipOracle_.query(wordV);
+        if (!algebra_.equal(targetU, hypothesis.evaluate(wordU))) {
+            return wordU;
+        }
+        if (!algebra_.equal(targetV, hypothesis.evaluate(wordV))) {
+            return wordV;
+        }
+
+        throw std::runtime_error(
+            "Advice is violated, but its words do not distinguish "
+            "the hypothesis from the target"
+        );
+    }
+
+    return std::nullopt;
+}
+
 WeightedAutomaton WeightedTTT::learn() {
     while (true) {
         HypothesisBuilder builder(
@@ -78,13 +181,29 @@ WeightedAutomaton WeightedTTT::learn() {
         );
         const WordPairAdvice* advice =
             advice_.has_value() ? &advice_.value() : nullptr;
-        WeightedAutomaton hypothesis = builder.build(alphabet_, advice);
+        std::optional<WeightedAutomaton> hypothesis;
+        hypothesis.emplace(builder.build(alphabet_));
 
-        std::optional<Word> counterexample =
-            equivalenceOracle_.findCounterexample(hypothesis);
+        std::optional<Word> counterexample = checkAdvice(hypothesis.value());
+        if (counterexample.has_value()) {
+            if (!refine(counterexample.value())) {
+                throw std::runtime_error(
+                    "Advice counterexample does not provide a "
+                    "distinguishable residual"
+                );
+            }
+            continue;
+        }
+
+        if (advice != nullptr && advice->type == AdviceType::Eq) {
+            hypothesis.emplace(builder.build(alphabet_, advice));
+        }
+
+        counterexample =
+            equivalenceOracle_.findCounterexample(hypothesis.value());
 
         if (!counterexample.has_value()) {
-            return hypothesis;
+            return std::move(hypothesis.value());
         }
 
         if (!refine(counterexample.value())) {
@@ -93,4 +212,8 @@ WeightedAutomaton WeightedTTT::learn() {
             );
         }
     }
+}
+
+std::size_t WeightedTTT::adviceCheckCount() const {
+    return adviceCheckCount_;
 }

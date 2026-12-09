@@ -8,6 +8,7 @@
 #include "oracle/EquivalenceOracle.h"
 #include "oracle/MembershipOracle.h"
 
+#include <cstddef>
 #include <optional>
 #include <vector>
 
@@ -20,8 +21,12 @@ private:
     std::optional<WordPairAdvice> advice_;
     ResidualFunction residualFunction_;
     DiscriminationTree discriminationTree_;
+    std::size_t adviceCheckCount_ = 0;
 
     bool refine(const Word& counterexample);
+    std::optional<Word> checkAdvice(
+        const WeightedAutomaton& hypothesis
+    );
 
 public:
     WeightedTTT(
@@ -33,4 +38,5 @@ public:
     );
 
     WeightedAutomaton learn();
+    std::size_t adviceCheckCount() const;
 };

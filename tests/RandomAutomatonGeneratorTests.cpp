@@ -11,6 +11,55 @@
 #include <stdexcept>
 #include <vector>
 
+class CheckedEquivalenceOracle : public EquivalenceOracle {
+public:
+    CheckedEquivalenceOracle(
+        EquivalenceOracle& oracle,
+        const WeightedTTT*& learner
+    )
+        : oracle_(oracle),
+          learner_(learner) {}
+
+    std::optional<Word> findCounterexample(
+        const WeightedAutomaton& hypothesis
+    ) override {
+        assert(learner_ != nullptr);
+        assert(learner_->adviceCheckCount() > queryCount_);
+        ++queryCount_;
+        return oracle_.findCounterexample(hypothesis);
+    }
+
+    std::size_t queryCount() const {
+        return queryCount_;
+    }
+
+private:
+    EquivalenceOracle& oracle_;
+    const WeightedTTT*& learner_;
+    std::size_t queryCount_ = 0;
+};
+
+class CountingEquivalenceOracle : public EquivalenceOracle {
+public:
+    explicit CountingEquivalenceOracle(EquivalenceOracle& oracle)
+        : oracle_(oracle) {}
+
+    std::optional<Word> findCounterexample(
+        const WeightedAutomaton& hypothesis
+    ) override {
+        ++queryCount_;
+        return oracle_.findCounterexample(hypothesis);
+    }
+
+    std::size_t queryCount() const {
+        return queryCount_;
+    }
+
+private:
+    EquivalenceOracle& oracle_;
+    std::size_t queryCount_ = 0;
+};
+
 void testCreatesCompleteFourSymbolAutomaton() {
     SumAlgebra algebra;
     std::mt19937 random(17);
@@ -239,17 +288,77 @@ void testLearnsAutomatonWithAdvice() {
     );
     AutomatonOracle membershipOracle(target);
     SumEquivalenceChecker equivalenceOracle(target, alphabet);
+    const WeightedTTT* learnerPointer = nullptr;
+    CheckedEquivalenceOracle checkedEquivalenceOracle(
+        equivalenceOracle,
+        learnerPointer
+    );
     WeightedTTT learner(
         membershipOracle,
-        equivalenceOracle,
+        checkedEquivalenceOracle,
         algebra,
         alphabet,
         advice
     );
+    learnerPointer = &learner;
 
     WeightedAutomaton hypothesis = learner.learn();
 
     assert(!equivalenceOracle.findCounterexample(hypothesis).has_value());
+}
+
+void testAdviceReducesEquivalenceQueries() {
+    SumAlgebra algebra;
+    std::mt19937 random(1);
+    const std::vector<Symbol> alphabet(
+        std::begin(RandomAutomatonAlphabet),
+        std::end(RandomAutomatonAlphabet)
+    );
+    const WordPairAdvice advice{
+        Word{'a', 'b'},
+        Word{'c', 'd', 'd'}
+    };
+    WeightedAutomaton target = generateRandomAutomatonWithAdvice(
+        4,
+        advice,
+        algebra,
+        random
+    );
+
+    AutomatonOracle baselineMembershipOracle(target);
+    SumEquivalenceChecker baselineChecker(target, alphabet);
+    CountingEquivalenceOracle baselineEquivalenceOracle(baselineChecker);
+    WeightedTTT baselineLearner(
+        baselineMembershipOracle,
+        baselineEquivalenceOracle,
+        algebra,
+        alphabet
+    );
+    WeightedAutomaton baselineHypothesis = baselineLearner.learn();
+    assert(!baselineChecker.findCounterexample(baselineHypothesis).has_value());
+
+    AutomatonOracle advisedMembershipOracle(target);
+    SumEquivalenceChecker advisedChecker(target, alphabet);
+    const WeightedTTT* learnerPointer = nullptr;
+    CheckedEquivalenceOracle advisedEquivalenceOracle(
+        advisedChecker,
+        learnerPointer
+    );
+    WeightedTTT advisedLearner(
+        advisedMembershipOracle,
+        advisedEquivalenceOracle,
+        algebra,
+        alphabet,
+        advice
+    );
+    learnerPointer = &advisedLearner;
+    WeightedAutomaton advisedHypothesis = advisedLearner.learn();
+    assert(!advisedChecker.findCounterexample(advisedHypothesis).has_value());
+
+    assert(
+        advisedEquivalenceOracle.queryCount() <
+        baselineEquivalenceOracle.queryCount()
+    );
 }
 
 void testLearnsAdvisedTargetWithoutAdvice() {
@@ -352,6 +461,7 @@ int main() {
     testGeneratedAutomatonSatisfiesWordPairAdvice();
     testGeneratorSupportsEqualAndEmptyAdviceWords();
     testLearnsAutomatonWithAdvice();
+    testAdviceReducesEquivalenceQueries();
     testLearnsAdvisedTargetWithoutAdvice();
     testNonEqAdviceSkipsEqSpecificHypothesisHandling();
     testEmptyWordHasZeroValue();
