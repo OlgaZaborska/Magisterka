@@ -155,6 +155,7 @@ struct LearningRun {
     std::size_t membershipQueries;
     std::size_t membershipRequests;
     std::size_t equivalenceQueries;
+    std::size_t adviceChecks;
     bool equivalent;
 };
 
@@ -233,6 +234,7 @@ LearningRun runLearning(
         membershipQueries,
         membershipOracle.requestCount(),
         equivalenceQueries,
+        learner.adviceCheckCount(),
         equivalent
     };
 }
@@ -252,6 +254,7 @@ void printLearningRun(const LearningRun& run) {
               << "Membership requests from learner: "
               << run.membershipRequests << '\n'
               << "Equivalence queries: " << run.equivalenceQueries << '\n'
+              << "Advice checks: " << run.adviceChecks << '\n'
               << "Total oracle requests from learner: "
               << totalQueries << '\n'
               << "Total queries sent to target/oracle: "

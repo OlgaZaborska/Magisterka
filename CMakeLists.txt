@@ -152,3 +152,13 @@ add_executable(random_learning_simulation
 target_link_libraries(random_learning_simulation
     PRIVATE weighted_automaton
 )
+
+# Learning from the fixed quintic automata library
+add_executable(quintic_automata_learning
+    experiments/QuinticAutomataLearning.cpp
+    experiments/QuinticAutomatas.cpp
+)
+
+target_link_libraries(quintic_automata_learning
+    PRIVATE weighted_automaton
+)

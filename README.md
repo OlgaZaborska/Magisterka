@@ -21,7 +21,8 @@ cmake --build build -j
 ```
 
 CMake tworzy bibliotekę `weighted_automaton`, przykładowy program `example`,
-program symulacyjny `random_learning_simulation` oraz programy testowe.
+programy eksperymentalne `random_learning_simulation` i
+`quintic_automata_learning` oraz programy testowe.
 
 ## Interaktywna symulacja uczenia
 
@@ -44,21 +45,25 @@ Uruchomienie z ustawieniami domyślnymi:
 ```
 
 Domyślnie tworzony jest automat o 5 stanach, seed jest pobierany z
-`std::random_device`, a porada typu `Eq` ma postać `u=a`, `v=b`.
+`std::random_device`, a porada typu `Eq` ma postać `u=a`, `v=b`. Taka
+porada nie musi zmniejszyć liczby zapytań o równoważność.
 
 Można podać liczbę stanów, seed oraz słowa porady, aby uzyskać powtarzalny
 eksperyment:
 
 ```bash
-./build/random_learning_simulation 8 123 ab cdd
+./build/random_learning_simulation 4 1 ab cdd
 ```
+
+To powtarzalny przykład, w którym uczenie z poradą wysyła mniej zapytań o
+równoważność niż uczenie bez niej.
 
 Argumenty porady są słowami nad alfabetem `a,b,c,d`; puste słowo można podać
 jako `""`. Pierwszy argument musi być dodatnią liczbą stanów, drugi jest
 seedem generatora. Program uczy ten sam automat dwa razy: bez porady oraz
 z poradą. Dla obu przebiegów wypisuje liczbę stanów hipotezy, zapytań
 członkostwa zgłoszonych przez algorytm, zapytań rzeczywiście wysłanych do
-automatu, zapytań równoważności oraz rund refinowania. Rozróżnia łączną liczbę
+automatu oraz zapytań równoważności. Rozróżnia łączną liczbę
 żądań algorytmu od liczby wywołań oracle’a po uwzględnieniu pamięci podręcznej.
 Końcowa weryfikacja równoważności jest wykonywana osobno i nie wchodzi do tych
 statystyk.
@@ -83,6 +88,30 @@ Porada jest opisana przez `WordPairAdvice`, która przechowuje słowa `u`, `v`
 oraz pole `type` typu `AdviceType`. Dostępne wartości to `Eq`, `Leq` i `Geq`.
 Na razie zaimplementowana jest wyłącznie obsługa `Eq`; generator zgłasza błąd
 dla pozostałych typów, a learner pomija dla nich operacje specyficzne dla `Eq`.
+
+## Uczenie na gotowych automatach
+
+Uruchom interaktywny program:
+
+```bash
+./build/quintic_automata_learning
+```
+
+Wybierz automat, wpisując numer z listy, a następnie podaj dwa słowa `u` i
+`v` opisujące poradę `EQ`. Słowa muszą należeć do alfabetu wybranego automatu;
+puste słowo zapisuje się jako `<empty>`. Program sprawdza, czy porada jest
+prawdziwa dla wybranego automatu (dla każdego jego stanu wyniki przebiegów
+`u` i `v` muszą być takie same), i poprosi o inną parę, jeśli nie jest.
+Definicje automatów znajdują się w
+[`experiments/quinticAutomatas.cpp`](experiments/quinticAutomatas.cpp).
+
+Program wykonuje dwa przebiegi na tym samym automacie: bez porady i z poradą.
+Wypisuje dla każdego liczbę stanów hipotezy, zapytania członkostwa,
+zapytania o równoważność oraz kontrole porady, liczone osobno od zapytań
+o równoważność. „Membership requests from learner” to wszystkie żądania
+ucznia, natomiast „Membership queries to target” to zapytania faktycznie
+wysłane do automatu po użyciu pamięci podręcznej. Końcowe sprawdzenie
+równoważności hipotezy jest osobne i nie wchodzi do podanych statystyk.
 
 ## Jak działa uczenie
 
@@ -118,6 +147,6 @@ generator losowych automatów.
   uczenia.
 - `src/` — implementacje automatu, generatora, oracle’ów i uczenia.
 - `tests/` — testy jednostkowe uruchamiane przez CTest.
-- `experiments/` — programy do eksperymentów; obecnie symulacja uczenia
-  losowego automatu.
+- `experiments/` — programy do eksperymentów, bibliotekę gotowych automatów
+  oraz interaktywny runner uczenia.
 - `main.cpp` — prosty przykład ręcznie zdefiniowanego automatu.
